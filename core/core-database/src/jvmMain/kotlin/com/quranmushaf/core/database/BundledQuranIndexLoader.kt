@@ -44,9 +44,9 @@ object BundledQuranIndexLoader {
             )
         }
 
-        // Pack words cleanly into up to 15 Mushaf lines
+        // Pack words cleanly across lines without EVER truncating a single word
         val wordsPerLine = ((allWords.size + 14) / 15).coerceAtLeast(4)
-        val lines = allWords.chunked(wordsPerLine).take(15).mapIndexed { idx, chunk ->
+        val lines = allWords.chunked(wordsPerLine).mapIndexed { idx, chunk ->
             val lineNum = LineNumber((idx + 1).coerceIn(1, 15))
             MushafLine(
                 lineNumber = lineNum,
@@ -71,13 +71,14 @@ object BundledQuranIndexLoader {
         val result = ArrayList<AyahEntry>(6_236)
         stream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             for (line in lines) {
-                if (line.isBlank()) continue
-                val parts = line.split('\t', limit = 4)
+                val cleanedLine = line.removePrefix("\uFEFF")
+                if (cleanedLine.isBlank()) continue
+                val parts = cleanedLine.split('\t', limit = 4)
                 if (parts.size < 4) continue
                 val surah = SurahNumber(parts[0].toInt())
                 val ayah = AyahNumber(parts[1].toInt())
                 val page = PageNumber(parts[2].toInt().coerceIn(1, 604))
-                val text = parts[3].trim()
+                val text = parts[3].removePrefix("\uFEFF").trim()
                 val rawTokens = text.split(' ').filter { it.isNotBlank() }
                 val words = rawTokens.mapIndexed { idx, token ->
                     MushafWord(

@@ -162,7 +162,7 @@ class AndroidMushafViewModel(
 
     private val pageDownloader = QuranApiPageDownloader()
     private val quranRepository = QulJsonQuranRepository(
-        pagesDirectory = File(appContext.filesDir, "mushaf_pages_v3"),
+        pagesDirectory = File(appContext.filesDir, "mushaf_pages_v4_verified"),
         pageDownloader = pageDownloader,
     )
     private val audioDecoder = AndroidAudioDecoder(appContext)

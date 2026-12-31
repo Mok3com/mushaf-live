@@ -41,7 +41,7 @@ class QulJsonQuranRepository(
             return fetched
         }
 
-        return fallback.getPage(page) ?: BundledQuranIndexLoader.buildFallbackPage(page)
+        return BundledQuranIndexLoader.buildFallbackPage(page) ?: fallback.getPage(page)
     }
 
     override suspend fun getAllAyahs(): List<AyahEntry> = withContext(Dispatchers.Default) {

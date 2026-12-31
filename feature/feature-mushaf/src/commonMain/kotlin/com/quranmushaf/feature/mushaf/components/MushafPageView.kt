@@ -20,6 +20,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,9 +35,10 @@ import com.quranmushaf.core.model.MushafPage
 import com.quranmushaf.designsystem.LocalTajweedColors
 
 /**
- * Renders a single Mushaf page with Tajweed coloring and smart auto-scroll:
- * whenever [activeTarget] advances (or jumps backward when the reciter repeats an earlier ayah),
- * the page smoothly scrolls to keep the active ayah comfortably inside the visible viewport.
+ * Renders a single Mushaf page with Tajweed coloring and exact vertical-center auto-scroll:
+ * - Tracks the EXACT currently recited word ([ActiveRecitationTarget.wordKey]), falling back to
+ *   [ActiveRecitationTarget.ayahKey], so even multi-line/long ayahs (like Ayat al-Kursi or Ayat al-Dayn)
+ *   smoothly keep the currently recited part dead-center in BOTH Portrait and Landscape modes.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -46,26 +51,40 @@ fun MushafPageView(
 ) {
     val palette = LocalTajweedColors.current
     val listState = rememberLazyListState()
+    var lastCenteredLine by remember(page.pageNumber) { mutableIntStateOf(-1) }
 
-    LaunchedEffect(activeTarget?.ayahKey, page.pageNumber, autoScrollEnabled) {
+    LaunchedEffect(activeTarget?.wordKey, activeTarget?.ayahKey, page.pageNumber, autoScrollEnabled) {
         if (!autoScrollEnabled || activeTarget == null || activeTarget.page != page.pageNumber) {
             return@LaunchedEffect
         }
-        val lineIndex = page.lines.indexOfFirst { line ->
-            line.words.any { it.key.ayahKey == activeTarget.ayahKey }
-        }
-        if (lineIndex >= 0) {
-            // Item 0 is the page header, so lineIndex + 1 is the active line;
-            // scrolling to lineIndex keeps one line of context above the active ayah.
-            val targetItem = lineIndex.coerceAtLeast(0)
-            val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
-            val activeItemIndex = lineIndex + 1
-            val isComfortablyVisible = visibleIndices.size >= 3 &&
-                activeItemIndex > visibleIndices.first() &&
-                activeItemIndex < visibleIndices.last()
-            if (!isComfortablyVisible) {
-                listState.animateScrollToItem(index = targetItem)
+
+        // First locate the EXACT line containing the currently spoken word (handles long multi-line ayahs!)
+        val wordLineIndex = activeTarget.wordKey?.let { wKey ->
+            page.lines.indexOfFirst { line -> line.words.any { it.key == wKey } }
+        } ?: -1
+
+        val targetLineIndex = if (wordLineIndex >= 0) {
+            wordLineIndex
+        } else {
+            page.lines.indexOfFirst { line ->
+                line.words.any { it.key.ayahKey == activeTarget.ayahKey }
             }
+        }
+
+        if (targetLineIndex >= 0 && targetLineIndex != lastCenteredLine) {
+            lastCenteredLine = targetLineIndex
+            val activeItemIndex = targetLineIndex + 1 // Item 0 is the page header
+            val layoutInfo = listState.layoutInfo
+            val viewportHeight = layoutInfo.viewportSize.height
+            val itemHeight = layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == activeItemIndex }?.size
+                ?: layoutInfo.visibleItemsInfo.firstOrNull { it.index > 0 }?.size
+                ?: 110
+            val centerScrollOffset = -((viewportHeight - itemHeight) / 2).coerceAtLeast(0)
+            listState.animateScrollToItem(
+                index = activeItemIndex,
+                scrollOffset = centerScrollOffset,
+            )
         }
     }
 
@@ -79,7 +98,12 @@ fun MushafPageView(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 14.dp,
+                bottom = 140.dp, // Extra bottom breathing room so bottom lines can also scroll to center!
+            ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item(key = "header_${page.pageNumber.value}") {
