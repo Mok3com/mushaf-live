@@ -94,6 +94,9 @@ class AndroidTilawaEngine(
         }
 
         val runs = mutableListOf<MutableAyahRun>()
+        val smoother = com.quranmushaf.core.alignment.RecitationPositionSmoother(
+            initialSurahHint = effectiveHint,
+        )
         var lastEmittedWordEvents = 0
         var firstLockDetected = false
 
@@ -102,16 +105,17 @@ class AndroidTilawaEngine(
                 if (event !is TilawaEvent.Position) continue
                 if (event.state == "lost") continue
                 val best = event.observed.firstOrNull() ?: continue
-                val isConfident = event.state == "locked" || best.confidence >= 0.45
-                if (!isConfident) continue
+                val isLocked = event.state == "locked"
+                val confidence = best.confidence.toFloat().coerceIn(0.1f, 1.0f)
 
                 val ref = best.word
                 if (ref.surah !in 1..114 || ref.ayah < 1 || ref.word < 1) continue
 
                 val key = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah))
+                if (!smoother.accept(key, isLocked = isLocked, confidence = confidence)) continue
+
                 val page = ayahByKey[key]?.page ?: SurahCatalog.get(key.surah).startPage
                 val timeMs = event.timeMs.coerceAtLeast(0L)
-                val confidence = best.confidence.toFloat().coerceIn(0.1f, 1.0f)
 
                 val currentRun = runs.lastOrNull()
                 if (currentRun != null && currentRun.ayahKey == key) {

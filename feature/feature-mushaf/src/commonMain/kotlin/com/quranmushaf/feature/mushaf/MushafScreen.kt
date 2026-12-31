@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quranmushaf.core.model.PageNumber
 import com.quranmushaf.feature.mushaf.components.MushafPageView
+import com.quranmushaf.feature.mushaf.components.MushafSettingsSheet
 import com.quranmushaf.feature.mushaf.components.OfflineDownloadsSheet
+import com.quranmushaf.feature.mushaf.components.OnlineLibrarySheet
 import com.quranmushaf.feature.mushaf.components.RecitationPlayerBar
 import com.quranmushaf.feature.mushaf.components.SurahJumpSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -59,6 +63,8 @@ fun MushafScreenContent(
 ) {
     var showSurahSheet by rememberSaveable { mutableStateOf(false) }
     var showOfflineSheet by rememberSaveable { mutableStateOf(false) }
+    var showOnlineSheet by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(
         initialPage = (state.currentPageNumber.value - 1).coerceIn(0, TOTAL_MUSHAF_PAGES - 1),
@@ -97,11 +103,17 @@ fun MushafScreenContent(
                 },
                 title = {
                     Text(
-                        text = state.currentPage?.surahArabicName ?: "المصحف الصوتي الذكي",
+                        text = state.currentPage?.surahArabicName ?: "المصحف الحي",
                         style = MaterialTheme.typography.titleLarge,
                     )
                 },
                 actions = {
+                    IconButton(onClick = { showOnlineSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = "المكتبة الصوتية الأونلاين",
+                        )
+                    }
                     IconButton(onClick = { showOfflineSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.CloudDownload,
@@ -111,7 +123,13 @@ fun MushafScreenContent(
                     IconButton(onClick = { onIntent(MushafIntent.ToggleDarkReadingMode) }) {
                         Icon(
                             imageVector = if (state.darkReadingMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "تبديل وضع القراءة",
+                            contentDescription = "تبديل الوضع الليلي",
+                        )
+                    }
+                    IconButton(onClick = { showSettingsSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "إعدادات المصحف",
                         )
                     }
                 },
@@ -151,7 +169,10 @@ fun MushafScreenContent(
                         analysisState = state.analysisState,
                         playback = state.playback,
                         activeTarget = state.activeTarget,
+                        savedSession = state.savedSession,
                         onPickAudio = onPickAudio,
+                        onOpenOnlineLibrary = { showOnlineSheet = true },
+                        onResumeSavedSession = { onIntent(MushafIntent.ResumeSavedSession) },
                         onTogglePlayPause = { onIntent(MushafIntent.TogglePlayPause) },
                         onSeekTo = { onIntent(MushafIntent.SeekTo(it)) },
                         onCycleSpeed = { onIntent(MushafIntent.CyclePlaybackSpeed) },
@@ -178,7 +199,10 @@ fun MushafScreenContent(
                         analysisState = state.analysisState,
                         playback = state.playback,
                         activeTarget = state.activeTarget,
+                        savedSession = state.savedSession,
                         onPickAudio = onPickAudio,
+                        onOpenOnlineLibrary = { showOnlineSheet = true },
+                        onResumeSavedSession = { onIntent(MushafIntent.ResumeSavedSession) },
                         onTogglePlayPause = { onIntent(MushafIntent.TogglePlayPause) },
                         onSeekTo = { onIntent(MushafIntent.SeekTo(it)) },
                         onCycleSpeed = { onIntent(MushafIntent.CyclePlaybackSpeed) },
@@ -193,6 +217,35 @@ fun MushafScreenContent(
         SurahJumpSheet(
             onSelectPage = { onIntent(MushafIntent.GoToPage(it)) },
             onDismiss = { showSurahSheet = false },
+        )
+    }
+
+    if (showOnlineSheet) {
+        OnlineLibrarySheet(
+            reciters = state.onlineReciters,
+            isLoading = state.isLoadingOnlineReciters,
+            error = state.onlineError,
+            onLoadAllReciters = { onIntent(MushafIntent.LoadOnlineReciters) },
+            onSelectReciterAndSurah = { reciter, surah ->
+                onIntent(MushafIntent.PlayOnlineSurah(reciter, surah))
+            },
+            onDismiss = { showOnlineSheet = false },
+        )
+    }
+
+    if (showSettingsSheet) {
+        MushafSettingsSheet(
+            darkReadingMode = state.darkReadingMode,
+            keepScreenOn = state.keepScreenOn,
+            autoScrollEnabled = state.autoScrollEnabled,
+            playbackSpeed = state.playback.speed,
+            savedSession = state.savedSession,
+            onToggleDarkMode = { onIntent(MushafIntent.ToggleDarkReadingMode) },
+            onToggleKeepScreenOn = { onIntent(MushafIntent.ToggleKeepScreenOn) },
+            onToggleAutoScroll = { onIntent(MushafIntent.ToggleAutoScroll) },
+            onCycleSpeed = { onIntent(MushafIntent.CyclePlaybackSpeed) },
+            onResumeSavedSession = { onIntent(MushafIntent.ResumeSavedSession) },
+            onDismiss = { showSettingsSheet = false },
         )
     }
 
@@ -227,6 +280,7 @@ private fun MushafPagerPane(
                 page = page,
                 activeTarget = state.activeTarget,
                 wordFontSize = wordFontSize,
+                autoScrollEnabled = state.autoScrollEnabled,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

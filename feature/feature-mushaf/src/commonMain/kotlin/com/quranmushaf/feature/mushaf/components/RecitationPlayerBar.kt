@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -18,6 +20,7 @@ import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,11 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.quranmushaf.core.model.ActiveRecitationTarget
 import com.quranmushaf.core.model.AnalysisState
 import com.quranmushaf.core.model.AudioTrack
 import com.quranmushaf.core.model.Millis
 import com.quranmushaf.core.model.PlaybackSnapshot
 import com.quranmushaf.core.model.PlaybackStatus
+import com.quranmushaf.core.model.SavedRecitationSession
+import com.quranmushaf.core.model.SurahCatalog
 import com.quranmushaf.core.model.TimeFormatter
 
 @Composable
@@ -39,8 +45,11 @@ fun RecitationPlayerBar(
     activeTrack: AudioTrack?,
     analysisState: AnalysisState,
     playback: PlaybackSnapshot,
-    activeTarget: com.quranmushaf.core.model.ActiveRecitationTarget?,
+    activeTarget: ActiveRecitationTarget?,
+    savedSession: SavedRecitationSession? = null,
     onPickAudio: () -> Unit,
+    onOpenOnlineLibrary: () -> Unit = {},
+    onResumeSavedSession: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Millis) -> Unit,
     onCycleSpeed: () -> Unit,
@@ -60,7 +69,7 @@ fun RecitationPlayerBar(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (activeTarget != null) {
-                val surahLabel = com.quranmushaf.core.model.SurahCatalog.nameWithPrefix(activeTarget.ayahKey.surah)
+                val surahLabel = SurahCatalog.nameWithPrefix(activeTarget.ayahKey.surah)
                 Text(
                     text = "المتابعة الحية: $surahLabel • آية ${activeTarget.ayahKey.ayah.value} (ص ${activeTarget.page.value})",
                     style = MaterialTheme.typography.labelMedium,
@@ -90,23 +99,46 @@ fun RecitationPlayerBar(
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
+            if (activeTrack == null && savedSession != null) {
+                OutlinedButton(
+                    onClick = onResumeSavedSession,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = null)
+                    Text(
+                        text = "متابعة: ${savedSession.displayName} (${TimeFormatter.formatDuration(Millis(savedSession.positionMs))})",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = activeTrack?.displayName ?: "اختر ملف تلاوة قرآنية للبدء",
+                    text = activeTrack?.displayName ?: "اختر تلاوة أوفلاين أو أونلاين",
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                OutlinedButton(onClick = onOpenOnlineLibrary) {
+                    Icon(Icons.Rounded.Public, contentDescription = null)
+                    Text(
+                        text = "أونلاين",
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
                 FilledTonalButton(onClick = onPickAudio) {
                     Icon(Icons.Rounded.AudioFile, contentDescription = null)
                     Text(
-                        text = "فتح صوت",
-                        modifier = Modifier.padding(start = 6.dp),
+                        text = "ملف",
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 }
             }

@@ -5,8 +5,11 @@ import com.quranmushaf.core.model.AnalysisState
 import com.quranmushaf.core.model.AudioTrack
 import com.quranmushaf.core.model.Millis
 import com.quranmushaf.core.model.MushafPage
+import com.quranmushaf.core.model.OnlineReciter
 import com.quranmushaf.core.model.PageNumber
 import com.quranmushaf.core.model.PlaybackSnapshot
+import com.quranmushaf.core.model.SavedRecitationSession
+import com.quranmushaf.core.model.SurahNumber
 
 data class OfflineDownloadsState(
     val cachedMushafPages: Int = 0,
@@ -35,6 +38,12 @@ data class MushafUiState(
     val playback: PlaybackSnapshot = PlaybackSnapshot(),
     val activeTarget: ActiveRecitationTarget? = null,
     val darkReadingMode: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val autoScrollEnabled: Boolean = true,
+    val savedSession: SavedRecitationSession? = null,
+    val onlineReciters: List<OnlineReciter> = emptyList(),
+    val isLoadingOnlineReciters: Boolean = false,
+    val onlineError: String? = null,
     val offlineDownloads: OfflineDownloadsState = OfflineDownloadsState(),
 ) {
     val currentPage: MushafPage?
@@ -49,6 +58,11 @@ sealed interface MushafIntent {
     data object CyclePlaybackSpeed : MushafIntent
     data object ToggleRepeatAyah : MushafIntent
     data object ToggleDarkReadingMode : MushafIntent
+    data object ToggleKeepScreenOn : MushafIntent
+    data object ToggleAutoScroll : MushafIntent
+    data object ResumeSavedSession : MushafIntent
+    data object LoadOnlineReciters : MushafIntent
+    data class PlayOnlineSurah(val reciter: OnlineReciter, val surah: SurahNumber) : MushafIntent
     data object StartMushafDownload : MushafIntent
     data object CancelMushafDownload : MushafIntent
     data object StartWhisperDownload : MushafIntent

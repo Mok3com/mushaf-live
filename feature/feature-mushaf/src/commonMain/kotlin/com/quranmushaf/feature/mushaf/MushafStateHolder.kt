@@ -4,13 +4,23 @@ import com.quranmushaf.core.alignment.OfflineAssetsManager
 import com.quranmushaf.core.alignment.RecitationAnalyzer
 import com.quranmushaf.core.audio.QuranAudioPlayer
 import com.quranmushaf.core.audio.SyncController
+import com.quranmushaf.core.database.AppStateStore
+import com.quranmushaf.core.database.OnlineQuranLibrary
 import com.quranmushaf.core.database.QuranRepository
 import com.quranmushaf.core.model.AlignmentResult
 import com.quranmushaf.core.model.AnalysisState
 import com.quranmushaf.core.model.AudioTrack
 import com.quranmushaf.core.model.AyahTimestamp
+import com.quranmushaf.core.model.FileHash
+import com.quranmushaf.core.model.Millis
+import com.quranmushaf.core.model.MushafUserPreferences
+import com.quranmushaf.core.model.OnlineReciter
 import com.quranmushaf.core.model.PageNumber
+import com.quranmushaf.core.model.PersistedAppState
 import com.quranmushaf.core.model.PlaybackStatus
+import com.quranmushaf.core.model.SavedRecitationSession
+import com.quranmushaf.core.model.SurahCatalog
+import com.quranmushaf.core.model.SurahNumber
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,9 +31,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Shared screen state holder for Android and Windows.
- * Handles 604-page Mushaf loading, live ayah/word sync, real single-ayah repeat loops,
- * and cancellable offline asset downloads (Mushaf pages + Whisper Quran model).
+ * Shared screen state holder for Android and Windows (Mushaf Live v2).
+ * Handles 604-page Mushaf loading, live ayah/word sync (forward & backward repetition),
+ * online + offline recitation libraries, session resume persistence, and user preferences.
  */
 class MushafStateHolder(
     private val quranRepository: QuranRepository,
@@ -31,8 +41,14 @@ class MushafStateHolder(
     private val audioPlayer: QuranAudioPlayer,
     private val scope: CoroutineScope,
     private val offlineAssetsManager: OfflineAssetsManager? = null,
+    private val appStateStore: AppStateStore? = null,
+    private val onlineQuranLibrary: OnlineQuranLibrary? = null,
 ) {
-    private val _uiState = MutableStateFlow(MushafUiState())
+    private val _uiState = MutableStateFlow(
+        MushafUiState(
+            onlineReciters = onlineQuranLibrary?.featuredReciters.orEmpty(),
+        ),
+    )
     val uiState: StateFlow<MushafUiState> = _uiState.asStateFlow()
 
     private var currentAlignment: AlignmentResult? = null
@@ -40,9 +56,28 @@ class MushafStateHolder(
     private var analysisJob: Job? = null
     private var mushafDownloadJob: Job? = null
     private var whisperDownloadJob: Job? = null
+    private var activeOnlineReciterId: String? = null
+    private var activeOnlineSurah: SurahNumber? = null
+    private var lastPersistedPositionMs: Long = -1L
 
     fun start() {
-        loadPage(PageNumber(1))
+        scope.launch {
+            val persisted = appStateStore?.load() ?: PersistedAppState()
+            val startPage = PageNumber(persisted.lastPageNumber.coerceIn(1, 604))
+            _uiState.update { state ->
+                state.copy(
+                    currentPageNumber = startPage,
+                    darkReadingMode = persisted.preferences.darkReadingMode,
+                    keepScreenOn = persisted.preferences.keepScreenOn,
+                    autoScrollEnabled = persisted.preferences.autoScrollEnabled,
+                    savedSession = persisted.lastSession,
+                )
+            }
+            if (persisted.preferences.playbackSpeed != 1.0f) {
+                audioPlayer.setSpeed(persisted.preferences.playbackSpeed)
+            }
+            loadPage(startPage)
+        }
         refreshOfflineStatus()
 
         scope.launch {
@@ -86,14 +121,31 @@ class MushafStateHolder(
                         )
                     }
                 }
+
+                // Periodically persist playback position (every ~2.5s or on pause) so resume is exact
+                val activeTrack = _uiState.value.activeTrack
+                if (activeTrack != null) {
+                    val delta = kotlin.math.abs(snapshot.position.value - lastPersistedPositionMs)
+                    if (delta >= 2_500L || snapshot.status == PlaybackStatus.PAUSED) {
+                        lastPersistedPositionMs = snapshot.position.value
+                        persistCurrentState()
+                    }
+                }
             }
         }
     }
 
     fun dispatch(intent: MushafIntent) {
         when (intent) {
-            is MushafIntent.OpenAudioTrack -> openAndAnalyze(intent.track)
-            is MushafIntent.GoToPage -> loadPage(intent.page)
+            is MushafIntent.OpenAudioTrack -> {
+                activeOnlineReciterId = null
+                activeOnlineSurah = null
+                openAndAnalyze(intent.track, initialSeekMs = 0L)
+            }
+            is MushafIntent.GoToPage -> {
+                loadPage(intent.page)
+                persistCurrentState()
+            }
             MushafIntent.TogglePlayPause -> togglePlayback()
             is MushafIntent.SeekTo -> {
                 lockedRepeatAyah = null
@@ -103,11 +155,204 @@ class MushafStateHolder(
             MushafIntent.ToggleRepeatAyah -> toggleRepeat()
             MushafIntent.ToggleDarkReadingMode -> {
                 _uiState.update { it.copy(darkReadingMode = !it.darkReadingMode) }
+                persistCurrentState()
             }
+            MushafIntent.ToggleKeepScreenOn -> {
+                _uiState.update { it.copy(keepScreenOn = !it.keepScreenOn) }
+                persistCurrentState()
+            }
+            MushafIntent.ToggleAutoScroll -> {
+                _uiState.update { it.copy(autoScrollEnabled = !it.autoScrollEnabled) }
+                persistCurrentState()
+            }
+            MushafIntent.ResumeSavedSession -> resumeSavedSession()
+            MushafIntent.LoadOnlineReciters -> loadAllOnlineReciters()
+            is MushafIntent.PlayOnlineSurah -> playOnlineSurah(intent.reciter, intent.surah, initialSeekMs = 0L)
             MushafIntent.StartMushafDownload -> startMushafDownload()
             MushafIntent.CancelMushafDownload -> cancelMushafDownload()
             MushafIntent.StartWhisperDownload -> startWhisperDownload()
             MushafIntent.CancelWhisperDownload -> cancelWhisperDownload()
+        }
+    }
+
+    private fun persistCurrentState() {
+        val store = appStateStore ?: return
+        val state = _uiState.value
+        val activeTrack = state.activeTrack
+        val savedSession = if (activeTrack != null) {
+            SavedRecitationSession(
+                trackId = activeTrack.id,
+                displayName = activeTrack.displayName,
+                sourcePath = activeTrack.sourcePath,
+                fileHash = activeTrack.fileHash.value,
+                positionMs = state.playback.position.value,
+                pageNumber = state.currentPageNumber.value,
+                surahNumber = state.activeTarget?.ayahKey?.surah?.value ?: activeOnlineSurah?.value,
+                ayahNumber = state.activeTarget?.ayahKey?.ayah?.value,
+                isOnline = activeOnlineReciterId != null || activeTrack.sourcePath.startsWith("http"),
+                onlineReciterId = activeOnlineReciterId,
+            )
+        } else {
+            state.savedSession
+        }
+        val persisted = PersistedAppState(
+            preferences = MushafUserPreferences(
+                darkReadingMode = state.darkReadingMode,
+                keepScreenOn = state.keepScreenOn,
+                autoScrollEnabled = state.autoScrollEnabled,
+                playbackSpeed = state.playback.speed,
+            ),
+            lastPageNumber = state.currentPageNumber.value,
+            lastSession = savedSession,
+        )
+        scope.launch {
+            store.save(persisted)
+        }
+    }
+
+    private fun resumeSavedSession() {
+        val saved = _uiState.value.savedSession ?: return
+        val targetPage = PageNumber(saved.pageNumber.coerceIn(1, 604))
+        loadPage(targetPage)
+
+        val savedSurah = saved.surahNumber
+        val savedReciterId = saved.onlineReciterId
+        if (saved.isOnline && savedReciterId != null && savedSurah != null) {
+            val reciter = _uiState.value.onlineReciters.firstOrNull { it.id == savedReciterId }
+            if (reciter != null) {
+                playOnlineSurah(reciter, SurahNumber(savedSurah), initialSeekMs = saved.positionMs)
+                return
+            }
+        }
+
+        val track = AudioTrack(
+            id = saved.trackId,
+            displayName = saved.displayName,
+            sourcePath = saved.sourcePath,
+            duration = Millis(0L),
+            fileHash = FileHash(saved.fileHash),
+        )
+        if (saved.isOnline) {
+            // Direct online URL fallback if reciter list wasn't fetched yet
+            analysisJob?.cancel()
+            activeOnlineReciterId = saved.onlineReciterId
+            activeOnlineSurah = saved.surahNumber?.let { SurahNumber(it) }
+            _uiState.update {
+                it.copy(
+                    activeTrack = track,
+                    analysisState = AnalysisState.Idle,
+                )
+            }
+            analysisJob = scope.launch {
+                try {
+                    audioPlayer.load(track)
+                    if (saved.positionMs > 0L) audioPlayer.seekTo(Millis(saved.positionMs))
+                    audioPlayer.play()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    _uiState.update {
+                        it.copy(analysisState = AnalysisState.Failed(t.message ?: "تعذّر استئناف التلاوة الأونلاين"))
+                    }
+                }
+            }
+        } else {
+            activeOnlineReciterId = null
+            activeOnlineSurah = null
+            openAndAnalyze(track, initialSeekMs = saved.positionMs)
+        }
+    }
+
+    private fun loadAllOnlineReciters() {
+        val library = onlineQuranLibrary ?: return
+        if (_uiState.value.isLoadingOnlineReciters) return
+        _uiState.update { it.copy(isLoadingOnlineReciters = true, onlineError = null) }
+        scope.launch {
+            try {
+                val all = library.fetchAllReciters()
+                _uiState.update {
+                    it.copy(
+                        onlineReciters = all,
+                        isLoadingOnlineReciters = false,
+                        onlineError = null,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingOnlineReciters = false,
+                        onlineError = t.message ?: "تعذّر تحميل قائمة القراء الأونلاين (تحقق من الاتصال بالإنترنت)",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun playOnlineSurah(
+        reciter: OnlineReciter,
+        surah: SurahNumber,
+        initialSeekMs: Long,
+    ) {
+        val library = onlineQuranLibrary ?: return
+        analysisJob?.cancel()
+        currentAlignment = null
+        lockedRepeatAyah = null
+        activeOnlineReciterId = reciter.id
+        activeOnlineSurah = surah
+
+        val surahName = SurahCatalog.nameWithPrefix(surah)
+        _uiState.update {
+            it.copy(
+                activeTarget = null,
+                analysisState = AnalysisState.Analyzing("جاري فتح $surahName — ${reciter.arabicName}...", 0.25f),
+            )
+        }
+
+        analysisJob = scope.launch {
+            try {
+                val allAyahs = quranRepository.getAllAyahs()
+                val stream = library.resolveSurahStream(reciter, surah, allAyahs)
+                val loadedPage = quranRepository.getPage(stream.startPage)
+                val precomputed = stream.precomputedAlignment
+                currentAlignment = precomputed
+
+                _uiState.update { state ->
+                    val pages = if (loadedPage != null) {
+                        state.loadedPages + (loadedPage.pageNumber.value to loadedPage)
+                    } else {
+                        state.loadedPages
+                    }
+                    state.copy(
+                        activeTrack = stream.track,
+                        currentPageNumber = stream.startPage,
+                        loadedPages = pages,
+                        analysisState = if (precomputed != null) {
+                            AnalysisState.Ready(precomputed)
+                        } else {
+                            AnalysisState.Idle
+                        },
+                    )
+                }
+
+                audioPlayer.load(stream.track)
+                if (initialSeekMs > 0L) {
+                    audioPlayer.seekTo(Millis(initialSeekMs))
+                }
+                audioPlayer.play()
+                persistCurrentState()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        analysisState = AnalysisState.Failed(
+                            t.message ?: "تعذّر تشغيل السورة من المكتبة الأونلاين",
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -257,7 +502,7 @@ class MushafStateHolder(
         return false
     }
 
-    private fun openAndAnalyze(track: AudioTrack) {
+    private fun openAndAnalyze(track: AudioTrack, initialSeekMs: Long) {
         analysisJob?.cancel()
         currentAlignment = null
         lockedRepeatAyah = null
@@ -283,7 +528,12 @@ class MushafStateHolder(
                     onPartialResult = { partial ->
                         currentAlignment = partial
                         if (!hasJumpedToFirstDetectedPage) {
-                            val firstPageNum = partial.ayahs.firstOrNull()?.page
+                            val firstPageNum = if (initialSeekMs > 0L) {
+                                SyncController.resolveTarget(Millis(initialSeekMs), partial)?.page
+                                    ?: partial.ayahs.firstOrNull()?.page
+                            } else {
+                                partial.ayahs.firstOrNull()?.page
+                            }
                             if (firstPageNum != null) {
                                 hasJumpedToFirstDetectedPage = true
                                 val loadedPage = quranRepository.getPage(firstPageNum)
@@ -298,15 +548,24 @@ class MushafStateHolder(
                                         loadedPages = pages,
                                     )
                                 }
+                                if (initialSeekMs > 0L) {
+                                    audioPlayer.seekTo(Millis(initialSeekMs))
+                                }
                                 audioPlayer.play()
+                                persistCurrentState()
                             }
                         }
                     },
                 )
                 currentAlignment = result
-                val firstPageNum = result.ayahs.firstOrNull()?.page
-                val loadedPage = if (!hasJumpedToFirstDetectedPage && firstPageNum != null) {
-                    quranRepository.getPage(firstPageNum)
+                val resolvedPage = if (initialSeekMs > 0L) {
+                    SyncController.resolveTarget(Millis(initialSeekMs), result)?.page
+                        ?: result.ayahs.firstOrNull()?.page
+                } else {
+                    result.ayahs.firstOrNull()?.page
+                }
+                val loadedPage = if (!hasJumpedToFirstDetectedPage && resolvedPage != null) {
+                    quranRepository.getPage(resolvedPage)
                 } else {
                     null
                 }
@@ -318,8 +577,8 @@ class MushafStateHolder(
                     }
                     state.copy(
                         analysisState = AnalysisState.Ready(result),
-                        currentPageNumber = if (!hasJumpedToFirstDetectedPage && firstPageNum != null) {
-                            firstPageNum
+                        currentPageNumber = if (!hasJumpedToFirstDetectedPage && resolvedPage != null) {
+                            resolvedPage
                         } else {
                             state.currentPageNumber
                         },
@@ -327,8 +586,10 @@ class MushafStateHolder(
                     )
                 }
                 if (!hasJumpedToFirstDetectedPage) {
+                    if (initialSeekMs > 0L) audioPlayer.seekTo(Millis(initialSeekMs))
                     audioPlayer.play()
                 }
+                persistCurrentState()
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -372,6 +633,7 @@ class MushafStateHolder(
             else -> 0.75f
         }
         audioPlayer.setSpeed(next)
+        persistCurrentState()
     }
 
     private fun toggleRepeat() {
