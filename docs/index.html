@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>المصحف الصوتي الذكي — Quran Audio Mushaf</title>
-  <meta name="description" content="تطبيق أندرويد وويندوز مفتوح المصدر لتشغيل ملفات القرآن الكريم مع التعرّف التلقائي أوفلاين على السورة والآية وتلوين الكلمات المقروءة لحظياً." />
+  <title>المصحف الحي — Mushaf Live AI</title>
+  <meta name="description" content="المصحف الحي: متابعة التلاوة أوفلاين وأونلاين، التقاط الصوت الداخلي للجهاز مع نافذة مصحف عائمة فوق التطبيقات، وتشغيل مستمر في الخلفية." />
   <link rel="icon" type="image/png" href="icon.png" />
   <style>
     :root {
@@ -15,7 +15,7 @@
       --gold: #e0b453;
       --text: #f3f7f5;
       --muted: #a9c2b9;
-      --border: rgba(224, 180, 83, 0.22);
+      --border: rgba(224, 180, 83, 0.24);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -25,101 +25,40 @@
       line-height: 1.75;
       min-height: 100vh;
     }
-    .container { max-width: 1040px; margin: 0 auto; padding: 32px 20px 72px; }
-    header {
-      text-align: center;
-      padding: 42px 20px 36px;
-      border-bottom: 1px solid var(--border);
-    }
+    .container { max-width: 1060px; margin: 0 auto; padding: 32px 20px 72px; }
+    header { text-align: center; padding: 42px 20px 36px; border-bottom: 1px solid var(--border); }
     .app-icon {
-      width: 112px;
-      height: 112px;
-      border-radius: 26px;
+      width: 112px; height: 112px; border-radius: 26px;
       box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--border);
       margin-bottom: 20px;
     }
     .badge {
-      display: inline-block;
-      background: rgba(224, 180, 83, 0.14);
-      color: var(--gold);
-      border: 1px solid var(--border);
-      padding: 4px 14px;
-      border-radius: 999px;
-      font-size: 0.88rem;
-      margin-bottom: 14px;
+      display: inline-block; background: rgba(224, 180, 83, 0.14); color: var(--gold);
+      border: 1px solid var(--border); padding: 4px 14px; border-radius: 999px;
+      font-size: 0.88rem; margin-bottom: 14px;
     }
     h1 { font-size: clamp(2rem, 4.5vw, 3rem); margin-bottom: 12px; color: #fff; }
-    .subtitle {
-      max-width: 720px;
-      margin: 0 auto 28px;
-      color: var(--muted);
-      font-size: 1.12rem;
-    }
-    .cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 14px;
-    }
+    .subtitle { max-width: 760px; margin: 0 auto 28px; color: var(--muted); font-size: 1.12rem; }
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
     .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 13px 26px;
-      border-radius: 14px;
-      text-decoration: none;
-      font-weight: 700;
-      font-size: 1rem;
+      display: inline-flex; align-items: center; gap: 8px; padding: 13px 26px;
+      border-radius: 14px; text-decoration: none; font-weight: 700; font-size: 1rem;
       transition: transform 0.15s ease, opacity 0.15s ease;
     }
     .btn:hover { transform: translateY(-2px); opacity: 0.95; }
     .btn-primary {
-      background: linear-gradient(135deg, var(--emerald), #0f7655);
-      color: #fff;
+      background: linear-gradient(135deg, var(--emerald), #0f7655); color: #fff;
       box-shadow: 0 10px 26px rgba(26, 160, 116, 0.35);
     }
-    .btn-secondary {
-      background: var(--card);
-      color: var(--gold);
-      border: 1px solid var(--border);
-    }
-    .section-title {
-      font-size: 1.55rem;
-      color: var(--gold);
-      margin: 46px 0 20px;
-      text-align: center;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 18px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 22px;
-    }
+    .btn-secondary { background: var(--card); color: var(--gold); border: 1px solid var(--border); }
+    .section-title { font-size: 1.55rem; color: var(--gold); margin: 46px 0 20px; text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 22px; }
     .card h3 { color: #fff; margin-bottom: 8px; font-size: 1.12rem; }
     .card p { color: var(--muted); font-size: 0.96rem; }
-    .steps {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 24px 28px;
-      max-width: 780px;
-      margin: 0 auto;
-    }
-    .steps ol { padding-right: 22px; color: var(--muted); }
-    .steps li { margin-bottom: 10px; }
-    .steps strong { color: #fff; }
     footer {
-      text-align: center;
-      margin-top: 56px;
-      padding-top: 24px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.92rem;
+      text-align: center; margin-top: 56px; padding-top: 24px;
+      border-top: 1px solid var(--border); color: var(--muted); font-size: 0.92rem;
     }
     footer a { color: var(--gold); text-decoration: none; }
   </style>
@@ -127,62 +66,53 @@
 <body>
   <div class="container">
     <header>
-      <img class="app-icon" src="icon.png" alt="أيقونة المصحف الصوتي الذكي" />
-      <div><span class="badge">الإصدار المستقر v1.0.0 • مفتوح المصدر • أوفلاين 100%</span></div>
-      <h1>المصحف الصوتي الذكي</h1>
+      <img class="app-icon" src="icon.png" alt="أيقونة المصحف الحي" />
+      <div><span class="badge">المصحف الحي v2.1 • أوفلاين + أونلاين + مصحف عائم فوق التطبيقات</span></div>
+      <h1>المصحف الحي — Mushaf Live</h1>
       <p class="subtitle">
-        شغّل أي ملف صوتي للقرآن الكريم على جهازك، ليقوم التطبيق بالتعرّف الفوري على السورة والآية أوفلاين بدون إنترنت،
-        وفتح المصحف الملون بالتجويد وتظليل الآيات والكلمات لحظياً مع القارئ.
+        الجيل الثاني من المصحف الصوتي الذكي: استمع من ملفاتك أوفلاين أو من المكتبة الأونلاين المجانية،
+        أو التقط الصوت الداخلي لأي تطبيق شغال على جهازك واعرض المصحف العائم فوق التطبيقات دون إيقافها.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Mok3com/quran-audio-mushaf/releases/latest">
-          ⬇ تحميل تطبيق الأندرويد (APK)
+        <a class="btn btn-primary" href="https://github.com/Mok3com/mushaf-live/releases/latest">
+          ⬇ تحميل أحدث إصدار (Android APK + Windows)
         </a>
-        <a class="btn btn-secondary" href="https://github.com/Mok3com/quran-audio-mushaf">
-          💻 استعراض الكود على GitHub
+        <a class="btn btn-secondary" href="https://github.com/Mok3com/mushaf-live">
+          💻 المستودع على GitHub
         </a>
       </div>
     </header>
 
-    <h2 class="section-title">أبرز المميزات</h2>
+    <h2 class="section-title">مميزات المصحف الحي (v2.1)</h2>
     <div class="grid">
       <div class="card">
-        <h3>🎙️ تعرّف صوتي أوفلاين 100%</h3>
-        <p>مدعوم بمحرك Tilawa v6 المخصص للقرآن الكريم والمدمج بالكامل داخل التطبيق — يعمل بدون إنترنت وبدون إرسال أي صوت للخوادم.</p>
+        <h3>🪟 مصحف عائم + التقاط الصوت الداخلي</h3>
+        <p>يستمع للصوت الداخلي لأي تطبيق (يوتيوب، تيليجرام، واتساب...) بدون ميكروفون، ويعرض المصحف العائم فوقه دون إيقاف التطبيق الشغال.</p>
       </div>
       <div class="card">
-        <h3>✨ تلوين الآية والكلمة لحظياً</h3>
-        <p>تظليل دقيق للآية المقروءة والكلمة الحالية مع متابعة تلقائية حتى لو أعاد القارئ تلاوة آيات سابقة.</p>
+        <h3>🌐 مكتبة أونلاين مجانية + مكتبة أوفلاين</h3>
+        <p>تزامن فوري كلمة بكلمة مع أشهر القراء (Quran.com + MP3Quran) بجانب تحليل أي ملف صوتي على جهازك أوفلاين 100% بـ Tilawa v6.</p>
       </div>
       <div class="card">
-        <h3>📖 المصحف الكامل بالتجويد الملون</h3>
-        <p>فهرس كامل لـ 6,236 آية (604 صفحة) بخط عثماني أصيل وألوان التجويد مع دعم الوضع الليلي.</p>
+        <h3>🎧 تشغيل مستمر في الخلفية وشاشة القفل</h3>
+        <p>خدمة MediaSessionService كاملة تبقي التلاوة شغالة عند قفل الشاشة أو فتح تطبيقات أخرى مع أزرار تحكم في الإشعارات.</p>
       </div>
       <div class="card">
-        <h3>⚡ تحليل متدفق سريع + ذكاء اسم الملف</h3>
-        <p>يبدأ الفتح والتشغيل خلال ثوانٍ دون انتظار كامل الملف، ويستعين باسم الملف ووسوم ID3 لقفل السورة أسرع.</p>
+        <h3>🎯 توسيط الجزء المقروء + دقة 604 صفحة</h3>
+        <p>توسيط تلقائي للسطر/الكلمة المقروءة في منتصف الشاشة (رأسي وأفقي) مع ضمان رياضي لسلامة كل آية وكل كلمة في الـ 6,236 آية.</p>
       </div>
       <div class="card">
-        <h3>🔁 تكرار الآية والتحكم بالسرعة</h3>
-        <p>كرّر الآية الحالية بضغطة واحدة للمراجعة والحفظ، وتحكّم في سرعة التلاوة (0.75x إلى 1.5x).</p>
+        <h3>🛡️ فلتر المتشابهات + ملاحقة التكرار</h3>
+        <p>يمنع القفز الخاطئ بين السور المتشابهة، ويرجع فوراً للآية أو الصفحة السابقة إذا أعاد الشيخ التلاوة.</p>
       </div>
       <div class="card">
-        <h3>📱 أندرويد + 💻 ويندوز (KMP)</h3>
-        <p>مبني بـ Kotlin Multiplatform و Compose Multiplatform مع واجهة Material 3 متجاوبة لكل الشاشات.</p>
+        <h3>💾 حفظ آخر موضع + الوضع الليلي</h3>
+        <p>حفظ تلقائي لآخر ملف وصفحة وآية وثانية توقف مع إبقاء الشاشة مضاءة ووضع ليلي مريح للعين.</p>
       </div>
-    </div>
-
-    <h2 class="section-title">طريقة الاستخدام في 3 خطوات</h2>
-    <div class="steps">
-      <ol>
-        <li><strong>حمّل وثبّت التطبيق</strong> من صفحة <a href="https://github.com/Mok3com/quran-audio-mushaf/releases/latest" style="color: var(--gold);">GitHub Releases</a> (نسخة <code>arm64-v8a</code> للأندرويد أو نسخة <code>JAR</code> لسطح المكتب).</li>
-        <li><strong>اختر أي ملف تلاوة قرآنية</strong> من جهازك (MP3, M4A, WAV, OGG).</li>
-        <li><strong>تابع القراءة مباشرة</strong> على المصحف الملون بينما يقوم التطبيق بتظليل الآيات والكلمات تلقائياً.</li>
-      </ol>
     </div>
 
     <footer>
-      <p>مشروع مفتوح المصدر برخصة MIT — <a href="https://github.com/Mok3com/quran-audio-mushaf">Mok3com/quran-audio-mushaf</a></p>
+      <p>مشروع مفتوح المصدر برخصة MIT — <a href="https://github.com/Mok3com/mushaf-live">Mok3com/mushaf-live</a></p>
     </footer>
   </div>
 </body>

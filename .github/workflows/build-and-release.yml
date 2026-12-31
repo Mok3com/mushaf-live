@@ -1,0 +1,90 @@
+name: Build, Test & Auto-Release (Android + Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unit-tests:
+    name: Run Core & 604-Page Integrity Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run all JVM unit & Quran integrity tests
+        run: ./gradlew :core:core-text:jvmTest :core:core-database:jvmTest :core:core-alignment:jvmTest :core:core-audio:jvmTest --no-daemon
+
+  build-android:
+    name: Build Android Release APK (arm64-v8a)
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble Android Release APK
+        run: ./gradlew :androidApp:assembleRelease --no-daemon
+      - name: Prepare versioned APK artifact
+        run: |
+          TAG="${GITHUB_REF_NAME:-main}"
+          mkdir -p dist
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/MushafLive-${TAG}-arm64-release.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+
+  build-windows:
+    name: Build Windows Desktop App
+    needs: unit-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Windows Uber-JAR
+        run: ./gradlew :desktopApp:packageUberJarForCurrentOS --no-daemon
+      - name: Prepare Windows artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "desktopApp/build/compose/jars/*.jar" -Destination "dist/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop
+          path: dist/*.jar
+
+  publish-release:
+    name: Publish GitHub Release Assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-android, build-windows ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*'
+          path: release-assets
+          merge-multiple: true
+      - name: Attach Android APK & Windows JAR to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

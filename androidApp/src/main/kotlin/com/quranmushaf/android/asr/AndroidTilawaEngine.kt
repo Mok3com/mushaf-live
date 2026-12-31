@@ -194,6 +194,9 @@ class AndroidTilawaEngine(
         runCatching { current?.dispose() }
     }
 
+    suspend fun loadOfflineTilawa(onProgress: (Float) -> Unit = {}): Tilawa =
+        getOrInitTilawa(onProgress)
+
     private suspend fun getOrInitTilawa(onProgress: (Float) -> Unit): Tilawa {
         tilawaInstance?.let { return it }
         return initMutex.withLock {

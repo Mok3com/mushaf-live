@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -60,6 +61,7 @@ fun MushafScreenContent(
     onIntent: (MushafIntent) -> Unit,
     onPickAudio: () -> Unit,
     modifier: Modifier = Modifier,
+    onLaunchFloatingMode: (() -> Unit)? = null,
 ) {
     var showSurahSheet by rememberSaveable { mutableStateOf(false) }
     var showOfflineSheet by rememberSaveable { mutableStateOf(false) }
@@ -108,6 +110,14 @@ fun MushafScreenContent(
                     )
                 },
                 actions = {
+                    if (onLaunchFloatingMode != null) {
+                        IconButton(onClick = onLaunchFloatingMode) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "المصحف العائم (الصوت الداخلي)",
+                            )
+                        }
+                    }
                     IconButton(onClick = { showOnlineSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Public,
