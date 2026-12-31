@@ -54,6 +54,7 @@ class AndroidTilawaEngine(
         track: AudioTrack,
         surahHint: SurahNumber?,
         allAyahs: List<AyahEntry>,
+        mujawwadMode: Boolean,
         onProgress: (stageLabel: String, progress: Float) -> Unit,
         onPartialResult: suspend (AlignmentResult) -> Unit,
     ): AlignmentResult = withContext(Dispatchers.Default) {
@@ -74,13 +75,14 @@ class AndroidTilawaEngine(
         }
 
         val hintLabel = effectiveHint?.let { SurahCatalog.nameWithPrefix(it) }
+        val modeSuffix = if (mujawwadMode) " • وضع المجوّد" else ""
         onProgress(
-            if (hintLabel != null) "التعرّف السريع ($hintLabel)..." else "التعرّف الصوتي على السورة والآية...",
+            if (hintLabel != null) "التعرّف السريع ($hintLabel$modeSuffix)..." else "التعرّف الصوتي على السورة والآية$modeSuffix...",
             0.20f,
         )
 
         val ayahByKey = allAyahs.associateBy { it.key }
-        val session = if (effectiveHint != null) {
+        var session = if (effectiveHint != null) {
             val surahInfo = SurahCatalog.get(effectiveHint)
             tilawa.startMemorization(
                 Passage(
@@ -96,45 +98,73 @@ class AndroidTilawaEngine(
         val runs = mutableListOf<MutableAyahRun>()
         val smoother = com.quranmushaf.core.alignment.RecitationPositionSmoother(
             initialSurahHint = effectiveHint,
+            mujawwadMode = mujawwadMode,
         )
         var lastEmittedWordEvents = 0
         var firstLockDetected = false
+        var sessionBaseTimeMs = 0L
+        var consecutiveLostChunks = 0
+        var consecutiveSilentChunks = 0
 
-        fun ingestEvents(events: List<TilawaEvent>) {
+        fun ingestEvents(events: List<TilawaEvent>): Boolean {
+            var acceptedAny = false
             for (event in events) {
                 if (event !is TilawaEvent.Position) continue
                 if (event.state == "lost") continue
-                val best = event.observed.firstOrNull() ?: continue
+
+                val combinedCandidates = ArrayList<com.quranmushaf.core.alignment.PositionCandidate>(
+                    event.observed.size + event.hypotheses.size,
+                )
+                for (c in event.observed) {
+                    val ref = c.word
+                    if (ref.surah in 1..114 && ref.ayah >= 1 && ref.word >= 1) {
+                        combinedCandidates += com.quranmushaf.core.alignment.PositionCandidate(
+                            ayahKey = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah)),
+                            wordPosition = ref.word,
+                            confidence = c.confidence.toFloat().coerceIn(0.1f, 1.0f),
+                        )
+                    }
+                }
+                for (c in event.hypotheses) {
+                    val ref = c.word
+                    if (ref.surah in 1..114 && ref.ayah >= 1 && ref.word >= 1) {
+                        combinedCandidates += com.quranmushaf.core.alignment.PositionCandidate(
+                            ayahKey = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah)),
+                            wordPosition = ref.word,
+                            confidence = c.confidence.toFloat().coerceIn(0.1f, 1.0f),
+                        )
+                    }
+                }
+                if (combinedCandidates.isEmpty()) continue
+
                 val isLocked = event.state == "locked"
-                val confidence = best.confidence.toFloat().coerceIn(0.1f, 1.0f)
+                val chosen = smoother.selectBestCandidate(combinedCandidates, isLocked = isLocked) ?: continue
+                acceptedAny = true
 
-                val ref = best.word
-                if (ref.surah !in 1..114 || ref.ayah < 1 || ref.word < 1) continue
-
-                val key = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah))
-                if (!smoother.accept(key, isLocked = isLocked, confidence = confidence)) continue
-
+                val key = chosen.ayahKey
                 val page = ayahByKey[key]?.page ?: SurahCatalog.get(key.surah).startPage
-                val timeMs = event.timeMs.coerceAtLeast(0L)
+                val realTimeMs = (sessionBaseTimeMs + event.timeMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+                val confidence = chosen.confidence
 
                 val currentRun = runs.lastOrNull()
                 if (currentRun != null && currentRun.ayahKey == key) {
-                    currentRun.recordWord(ref.word, timeMs, confidence)
+                    currentRun.recordWord(chosen.wordPosition, realTimeMs, confidence)
                 } else {
-                    if (currentRun != null && timeMs > currentRun.endMs) {
-                        currentRun.endMs = timeMs
+                    if (currentRun != null && realTimeMs > currentRun.endMs) {
+                        currentRun.endMs = realTimeMs
                     }
                     val nextRun = MutableAyahRun(
                         ayahKey = key,
                         page = page,
-                        startMs = timeMs,
-                        endMs = timeMs + 400L,
+                        startMs = realTimeMs,
+                        endMs = realTimeMs + 400L,
                         confidence = confidence,
                     )
-                    nextRun.recordWord(ref.word, timeMs, confidence)
+                    nextRun.recordWord(chosen.wordPosition, realTimeMs, confidence)
                     runs += nextRun
                 }
             }
+            return acceptedAny
         }
 
         try {
@@ -144,8 +174,49 @@ class AndroidTilawaEngine(
             ) { pcmChunk, decodedMs, totalDurationMs ->
                 coroutineContext.ensureActive()
 
+                // In Mujawwad mode, skip extended dead-silence breathing pauses (>2s) from feeding
+                // into Tilawa's acoustic context while keeping exact real-time alignment via sessionBaseTimeMs.
+                if (mujawwadMode && isNearSilent(pcmChunk)) {
+                    consecutiveSilentChunks++
+                    if (consecutiveSilentChunks >= 2) {
+                        sessionBaseTimeMs += (pcmChunk.size * 1000L) / 16_000L
+                        return@decodeStreamingChunks true
+                    }
+                } else {
+                    consecutiveSilentChunks = 0
+                }
+
                 val events = session.pushAudio(pcmChunk, 16_000)
-                ingestEvents(events)
+                val accepted = ingestEvents(events)
+
+                if (accepted) {
+                    consecutiveLostChunks = 0
+                } else if (smoother.anchoredSurah != null) {
+                    consecutiveLostChunks++
+                    // Auto Re-Anchor after ~4s (2 chunks) without a lock so Mujawwad repetitions & long Madds
+                    // re-lock immediately inside the anchored Surah instead of drifting to another Surah.
+                    val reanchorThreshold = if (mujawwadMode) 2 else 3
+                    if (consecutiveLostChunks >= reanchorThreshold) {
+                        consecutiveLostChunks = 0
+                        val anchorSurah = smoother.anchoredSurah
+                        if (anchorSurah != null) {
+                            val surahInfo = SurahCatalog.get(anchorSurah)
+                            val lastAyah = smoother.lastAcceptedAyah
+                                ?.takeIf { it.surah == anchorSurah }
+                                ?.ayah?.value ?: 1
+                            val fromAyah = (lastAyah - 4).coerceAtLeast(1)
+                            runCatching { session.dispose() }
+                            sessionBaseTimeMs = decodedMs
+                            session = tilawa.startMemorization(
+                                Passage(
+                                    surah = anchorSurah.value,
+                                    fromAyah = fromAyah,
+                                    toAyah = surahInfo.ayahCount,
+                                ),
+                            )
+                        }
+                    }
+                }
 
                 val totalWordEvents = runs.sumOf { it.wordMarks.size }
                 if (runs.isNotEmpty() && (!firstLockDetected || totalWordEvents > lastEmittedWordEvents)) {
@@ -162,11 +233,11 @@ class AndroidTilawaEngine(
                 val latestRun = runs.lastOrNull()
                 val stageText = if (latestRun != null) {
                     val surahName = SurahCatalog.nameWithPrefix(latestRun.ayahKey.surah)
-                    "$surahName • آية ${latestRun.ayahKey.ayah.value} (جاري المزامنة...)"
+                    "$surahName • آية ${latestRun.ayahKey.ayah.value} (جاري المزامنة$modeSuffix...)"
                 } else if (hintLabel != null) {
-                    "جاري المطابقة الصوتية ($hintLabel)..."
+                    "جاري المطابقة الصوتية ($hintLabel$modeSuffix)..."
                 } else {
-                    "جاري التعرّف على السورة والآيات..."
+                    "جاري التعرّف على السورة والآيات$modeSuffix..."
                 }
                 onProgress(stageText, 0.20f + fraction * 0.76f)
                 true
@@ -183,6 +254,20 @@ class AndroidTilawaEngine(
             onPartialResult(finalResult)
         }
         finalResult
+    }
+
+    private fun isNearSilent(samples: FloatArray): Boolean {
+        if (samples.isEmpty()) return true
+        var sumSq = 0.0
+        var i = 0
+        while (i < samples.size) {
+            val s = samples[i].toDouble()
+            sumSq += s * s
+            i += 4 // stride-4 sampling for fast RMS check
+        }
+        val count = (samples.size + 3) / 4
+        val rms = kotlin.math.sqrt(sumSq / count.coerceAtLeast(1))
+        return rms < 0.004
     }
 
     suspend fun release() {

@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     com.quranmushaf.android.overlay.FloatingMushafCaptureService::class.java,
                 ).apply {
                     putExtra(com.quranmushaf.android.overlay.FloatingMushafCaptureService.EXTRA_DARK_MODE, state.darkReadingMode)
+                    putExtra(com.quranmushaf.android.overlay.FloatingMushafCaptureService.EXTRA_MUJAWWAD_MODE, state.mujawwadModeEnabled)
                     putExtra(com.quranmushaf.android.overlay.FloatingMushafCaptureService.EXTRA_USE_INTERNAL, useInternal)
                     putExtra(com.quranmushaf.android.overlay.FloatingMushafCaptureService.EXTRA_RESULT_CODE, resCode)
                     if (data != null) {

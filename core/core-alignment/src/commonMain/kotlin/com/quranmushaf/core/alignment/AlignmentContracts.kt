@@ -60,6 +60,7 @@ interface DirectQuranAlignmentEngine {
         track: com.quranmushaf.core.model.AudioTrack,
         surahHint: com.quranmushaf.core.model.SurahNumber?,
         allAyahs: List<com.quranmushaf.core.model.AyahEntry>,
+        mujawwadMode: Boolean = false,
         onProgress: (stageLabel: String, progress: Float) -> Unit,
         onPartialResult: suspend (com.quranmushaf.core.model.AlignmentResult) -> Unit,
     ): com.quranmushaf.core.model.AlignmentResult

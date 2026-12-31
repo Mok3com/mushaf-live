@@ -29,11 +29,13 @@ fun MushafSettingsSheet(
     darkReadingMode: Boolean,
     keepScreenOn: Boolean,
     autoScrollEnabled: Boolean,
+    mujawwadModeEnabled: Boolean = false,
     playbackSpeed: Float,
     savedSession: SavedRecitationSession?,
     onToggleDarkMode: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onToggleAutoScroll: () -> Unit,
+    onToggleMujawwadMode: () -> Unit = {},
     onCycleSpeed: () -> Unit,
     onResumeSavedSession: () -> Unit,
     onDismiss: () -> Unit,
@@ -70,6 +72,13 @@ fun MushafSettingsSheet(
                 subtitle = "يتابع السطر النشط ويقلب الصفحات للأمام وللخلف عند التكرار",
                 checked = autoScrollEnabled,
                 onCheckedChange = { onToggleAutoScroll() },
+            )
+
+            SettingToggleRow(
+                title = "وضع التلاوة المجوّدة (المدود الطويلة)",
+                subtitle = "قفل أقوى للسورة وتخطي سكتات التنفّس الطويلة لمتابعة التكرار بدقة",
+                checked = mujawwadModeEnabled,
+                onCheckedChange = { onToggleMujawwadMode() },
             )
 
             HorizontalDivider()

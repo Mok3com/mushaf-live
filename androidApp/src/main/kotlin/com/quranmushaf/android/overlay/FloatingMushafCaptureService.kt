@@ -82,6 +82,7 @@ class FloatingMushafCaptureService : Service() {
         }
 
         val darkMode = intent?.getBooleanExtra(EXTRA_DARK_MODE, true) ?: true
+        val mujawwadMode = intent?.getBooleanExtra(EXTRA_MUJAWWAD_MODE, false) ?: false
         val useInternal = intent?.getBooleanExtra(EXTRA_USE_INTERNAL, true) ?: true
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -109,7 +110,7 @@ class FloatingMushafCaptureService : Service() {
             overlay = FloatingMushafOverlay(
                 context = this,
                 stateFlow = liveState,
-                onToggleSource = { toggleSourceMode() },
+                onToggleSource = { toggleSourceMode(mujawwadMode) },
                 onOpenMainApp = {
                     val launch = Intent(this, MainActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -120,7 +121,7 @@ class FloatingMushafCaptureService : Service() {
             ).also { it.show() }
         }
 
-        startCaptureLoop(sourceMode)
+        startCaptureLoop(sourceMode, mujawwadMode)
         return START_NOT_STICKY
     }
 
@@ -138,7 +139,7 @@ class FloatingMushafCaptureService : Service() {
         super.onDestroy()
     }
 
-    private fun toggleSourceMode() {
+    private fun toggleSourceMode(mujawwadMode: Boolean) {
         val current = liveState.value.sourceMode
         val next = if (current == LiveAudioSourceMode.INTERNAL_PLAYBACK) {
             LiveAudioSourceMode.MICROPHONE
@@ -149,12 +150,12 @@ class FloatingMushafCaptureService : Service() {
         }
         if (next != current) {
             liveState.update { it.copy(sourceMode = next) }
-            startCaptureLoop(next)
+            startCaptureLoop(next, mujawwadMode)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun startCaptureLoop(mode: LiveAudioSourceMode) {
+    private fun startCaptureLoop(mode: LiveAudioSourceMode, mujawwadMode: Boolean) {
         captureJob?.cancel()
         captureJob = serviceScope.launch {
             liveState.update {
@@ -172,10 +173,11 @@ class FloatingMushafCaptureService : Service() {
                 val tilawa = tilawaEngine.loadOfflineTilawa()
                 val allAyahs = quranRepository.getAllAyahs()
                 val ayahByKey = allAyahs.associateBy { it.key }
-                val smoother = RecitationPositionSmoother()
+                val smoother = RecitationPositionSmoother(mujawwadMode = mujawwadMode)
 
                 audioRecord = buildAudioRecord(mode)
-                val session = tilawa.startFreeRecitation()
+                var session = tilawa.startFreeRecitation()
+                var unmatchedChunks = 0
 
                 liveState.update {
                     it.copy(
@@ -207,18 +209,41 @@ class FloatingMushafCaptureService : Service() {
                         val chunk = if (readTotal == CHUNK_SAMPLES) floatBuf else floatBuf.copyOf(readTotal)
                         val events = session.pushAudio(chunk, SAMPLE_RATE)
 
+                        var acceptedAny = false
                         for (event in events) {
                             if (event !is TilawaEvent.Position) continue
                             if (event.state == "lost") continue
-                            val best = event.observed.firstOrNull() ?: continue
+
+                            val combined = ArrayList<com.quranmushaf.core.alignment.PositionCandidate>(
+                                event.observed.size + event.hypotheses.size,
+                            )
+                            for (c in event.observed) {
+                                val ref = c.word
+                                if (ref.surah in 1..114 && ref.ayah >= 1 && ref.word >= 1) {
+                                    combined += com.quranmushaf.core.alignment.PositionCandidate(
+                                        ayahKey = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah)),
+                                        wordPosition = ref.word,
+                                        confidence = c.confidence.toFloat().coerceIn(0.1f, 1.0f),
+                                    )
+                                }
+                            }
+                            for (c in event.hypotheses) {
+                                val ref = c.word
+                                if (ref.surah in 1..114 && ref.ayah >= 1 && ref.word >= 1) {
+                                    combined += com.quranmushaf.core.alignment.PositionCandidate(
+                                        ayahKey = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah)),
+                                        wordPosition = ref.word,
+                                        confidence = c.confidence.toFloat().coerceIn(0.1f, 1.0f),
+                                    )
+                                }
+                            }
+                            if (combined.isEmpty()) continue
+
                             val isLocked = event.state == "locked"
-                            val conf = best.confidence.toFloat().coerceIn(0.1f, 1.0f)
-                            val ref = best.word
-                            if (ref.surah !in 1..114 || ref.ayah < 1 || ref.word < 1) continue
+                            val chosen = smoother.selectBestCandidate(combined, isLocked = isLocked) ?: continue
+                            acceptedAny = true
 
-                            val key = AyahKey(SurahNumber(ref.surah), AyahNumber(ref.ayah))
-                            if (!smoother.accept(key, isLocked = isLocked, confidence = conf)) continue
-
+                            val key = chosen.ayahKey
                             val pageNum = ayahByKey[key]?.page ?: SurahCatalog.get(key.surah).startPage
                             val currentLoaded = liveState.value.activePage
                             val page = if (currentLoaded?.pageNumber == pageNum) {
@@ -229,13 +254,39 @@ class FloatingMushafCaptureService : Service() {
                             val target = ActiveRecitationTarget(
                                 page = pageNum,
                                 ayahKey = key,
-                                wordKey = WordKey(key.surah, key.ayah, WordPosition(ref.word)),
+                                wordKey = WordKey(key.surah, key.ayah, WordPosition(chosen.wordPosition)),
                             )
                             liveState.update { state ->
                                 state.copy(
                                     activePage = page ?: state.activePage,
                                     activeTarget = target,
                                 )
+                            }
+                        }
+
+                        if (acceptedAny) {
+                            unmatchedChunks = 0
+                        } else if (smoother.anchoredSurah != null) {
+                            unmatchedChunks++
+                            // 8 chunks * 500ms = 4 seconds without lock -> re-anchor session inside current Surah
+                            val threshold = if (mujawwadMode) 8 else 12
+                            if (unmatchedChunks >= threshold) {
+                                unmatchedChunks = 0
+                                val anchorSurah = smoother.anchoredSurah
+                                if (anchorSurah != null) {
+                                    val surahInfo = SurahCatalog.get(anchorSurah)
+                                    val lastAyah = smoother.lastAcceptedAyah
+                                        ?.takeIf { it.surah == anchorSurah }
+                                        ?.ayah?.value ?: 1
+                                    runCatching { session.dispose() }
+                                    session = tilawa.startMemorization(
+                                        dev.tilawa.Passage(
+                                            surah = anchorSurah.value,
+                                            fromAyah = (lastAyah - 4).coerceAtLeast(1),
+                                            toAyah = surahInfo.ayahCount,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -369,6 +420,7 @@ class FloatingMushafCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_DARK_MODE = "extra_dark_mode"
+        const val EXTRA_MUJAWWAD_MODE = "extra_mujawwad_mode"
         const val EXTRA_USE_INTERNAL = "extra_use_internal"
 
         private const val CHANNEL_ID = "mushaf_live_floating_capture"

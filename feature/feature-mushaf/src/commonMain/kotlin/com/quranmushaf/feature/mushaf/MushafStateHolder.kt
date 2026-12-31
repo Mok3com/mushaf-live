@@ -70,6 +70,7 @@ class MushafStateHolder(
                     darkReadingMode = persisted.preferences.darkReadingMode,
                     keepScreenOn = persisted.preferences.keepScreenOn,
                     autoScrollEnabled = persisted.preferences.autoScrollEnabled,
+                    mujawwadModeEnabled = persisted.preferences.mujawwadModeEnabled,
                     savedSession = persisted.lastSession,
                 )
             }
@@ -165,6 +166,10 @@ class MushafStateHolder(
                 _uiState.update { it.copy(autoScrollEnabled = !it.autoScrollEnabled) }
                 persistCurrentState()
             }
+            MushafIntent.ToggleMujawwadMode -> {
+                _uiState.update { it.copy(mujawwadModeEnabled = !it.mujawwadModeEnabled) }
+                persistCurrentState()
+            }
             MushafIntent.ResumeSavedSession -> resumeSavedSession()
             MushafIntent.LoadOnlineReciters -> loadAllOnlineReciters()
             is MushafIntent.PlayOnlineSurah -> playOnlineSurah(intent.reciter, intent.surah, initialSeekMs = 0L)
@@ -201,6 +206,7 @@ class MushafStateHolder(
                 keepScreenOn = state.keepScreenOn,
                 autoScrollEnabled = state.autoScrollEnabled,
                 playbackSpeed = state.playback.speed,
+                mujawwadModeEnabled = state.mujawwadModeEnabled,
             ),
             lastPageNumber = state.currentPageNumber.value,
             lastSession = savedSession,
@@ -520,6 +526,7 @@ class MushafStateHolder(
                 var hasJumpedToFirstDetectedPage = false
                 val result = analyzer.analyze(
                     track = track,
+                    mujawwadMode = _uiState.value.mujawwadModeEnabled,
                     onProgress = { label, progress ->
                         _uiState.update {
                             it.copy(analysisState = AnalysisState.Analyzing(label, progress))

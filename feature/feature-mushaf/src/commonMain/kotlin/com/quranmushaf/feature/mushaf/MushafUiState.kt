@@ -40,6 +40,7 @@ data class MushafUiState(
     val darkReadingMode: Boolean = false,
     val keepScreenOn: Boolean = true,
     val autoScrollEnabled: Boolean = true,
+    val mujawwadModeEnabled: Boolean = false,
     val savedSession: SavedRecitationSession? = null,
     val onlineReciters: List<OnlineReciter> = emptyList(),
     val isLoadingOnlineReciters: Boolean = false,
@@ -60,6 +61,7 @@ sealed interface MushafIntent {
     data object ToggleDarkReadingMode : MushafIntent
     data object ToggleKeepScreenOn : MushafIntent
     data object ToggleAutoScroll : MushafIntent
+    data object ToggleMujawwadMode : MushafIntent
     data object ResumeSavedSession : MushafIntent
     data object LoadOnlineReciters : MushafIntent
     data class PlayOnlineSurah(val reciter: OnlineReciter, val surah: SurahNumber) : MushafIntent

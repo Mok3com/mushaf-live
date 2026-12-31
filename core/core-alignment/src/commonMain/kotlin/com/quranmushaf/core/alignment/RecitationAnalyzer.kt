@@ -22,11 +22,17 @@ class RecitationAnalyzer(
 ) {
     suspend fun analyze(
         track: AudioTrack,
+        mujawwadMode: Boolean = false,
         onProgress: (stageLabel: String, progress: Float) -> Unit = { _, _ -> },
         onPartialResult: suspend (AlignmentResult) -> Unit = {},
     ): AlignmentResult {
+        val effectiveCacheKey = if (mujawwadMode) {
+            com.quranmushaf.core.model.FileHash("${track.fileHash.value}_mujawwad")
+        } else {
+            track.fileHash
+        }
         onProgress("فحص الذاكرة المؤقتة...", 0.05f)
-        cacheStore.get(track.fileHash)?.let { cached ->
+        cacheStore.get(effectiveCacheKey)?.let { cached ->
             onProgress("تم تحميل التوقيتات المحفوظة", 1.0f)
             return cached
         }
@@ -38,11 +44,12 @@ class RecitationAnalyzer(
                 track = track,
                 surahHint = surahHint,
                 allAyahs = allAyahs,
+                mujawwadMode = mujawwadMode,
                 onProgress = onProgress,
                 onPartialResult = onPartialResult,
             )
             if (directResult.ayahs.isNotEmpty()) {
-                cacheStore.put(directResult)
+                cacheStore.put(directResult.copy(fileHash = effectiveCacheKey))
             }
             onProgress("اكتمل التحليل", 1.0f)
             return directResult

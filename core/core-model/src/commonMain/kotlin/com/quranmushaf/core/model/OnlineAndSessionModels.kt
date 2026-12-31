@@ -8,6 +8,7 @@ data class MushafUserPreferences(
     val keepScreenOn: Boolean = true,
     val autoScrollEnabled: Boolean = true,
     val playbackSpeed: Float = 1.0f,
+    val mujawwadModeEnabled: Boolean = false,
 )
 
 @Serializable
