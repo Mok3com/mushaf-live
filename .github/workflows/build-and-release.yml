@@ -50,7 +50,7 @@ jobs:
           path: dist/*.apk
 
   build-windows:
-    name: Build Windows Desktop App
+    name: Build Windows Desktop Installer (.exe) & JAR
     needs: unit-tests
     runs-on: windows-latest
     steps:
@@ -60,17 +60,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build Windows Uber-JAR
-        run: ./gradlew :desktopApp:packageUberJarForCurrentOS --no-daemon
-      - name: Prepare Windows artifact
+      - name: Build Windows Native .exe Installer & Portable JAR
+        run: ./gradlew :desktopApp:packageExe :desktopApp:packageUberJarForCurrentOS --no-daemon
+      - name: Prepare Windows artifacts
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "desktopApp/build/compose/jars/*.jar" -Destination "dist/"
+          Copy-Item "desktopApp/build/compose/binaries/main/exe/*.exe" -Destination "dist/" -ErrorAction SilentlyContinue
+          Copy-Item "desktopApp/build/compose/jars/*.jar" -Destination "dist/" -ErrorAction SilentlyContinue
+          Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
           name: windows-desktop
-          path: dist/*.jar
+          path: dist/*
 
   publish-release:
     name: Publish GitHub Release Assets

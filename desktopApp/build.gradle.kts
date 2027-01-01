@@ -20,7 +20,11 @@ kotlin {
                 implementation(project(":designsystem"))
                 implementation(project(":feature:feature-mushaf"))
                 implementation(compose.desktop.currentOs)
+                implementation(compose.material3)
+                implementation(compose.materialIconsExtended)
                 implementation(libs.kotlinx.coroutines.swing)
+                // Pure-Java MP3 decoding SPI for javax.sound.sampled (supports local & online MP3 on Windows)
+                implementation("com.googlecode.soundlibs:mp3spi:1.9.5.4")
             }
         }
     }
@@ -31,13 +35,18 @@ compose.desktop {
         mainClass = "com.quranmushaf.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "QuranAudioMushaf"
-            packageVersion = "1.0.0"
-            description = "Smart Quran Audio Player with Live Tajweed Mushaf Sync"
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi)
+            packageName = "MushafLive"
+            packageVersion = "2.3.0"
+            description = "المصحف الحي — مشغّل قرآن ذكي بواجهة ويندوز حديثة ومزامنة فورية للآيات والكلمات"
+            vendor = "Mok3com"
+            includeAllModules = true
             windows {
-                menuGroup = "Quran Audio Mushaf"
+                menuGroup = "Mushaf Live"
                 perUserInstall = true
+                shortcut = true
+                dirChooser = true
+                upgradeUuid = "9c3f1e40-8b12-4a2b-a8e5-7d2f9e10c5a1"
             }
         }
     }
