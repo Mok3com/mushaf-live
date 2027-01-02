@@ -13,8 +13,8 @@ android {
         applicationId = "com.mushaflive.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.4.0"
+        versionCode = 8
+        versionName = "2.4.1"
     }
 
     splits {

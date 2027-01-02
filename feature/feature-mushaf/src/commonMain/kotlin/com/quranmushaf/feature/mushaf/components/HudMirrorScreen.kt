@@ -28,10 +28,13 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FormatBold
+import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +95,13 @@ private enum class HudColorPreset(
         activeWordBg = Color(0x334FFFB0),
         nextLineText = Color(0xFF6B7280),
     ),
+    DAYLIGHT_NEON(
+        label = "نهار فوسفوري",
+        primaryText = Color(0xFF00FF66),
+        activeWord = Color(0xFFFFFF66),
+        activeWordBg = Color(0x4DFFFF66),
+        nextLineText = Color(0xFF00A844),
+    ),
 }
 
 private data class HudDisplaySlice(
@@ -104,8 +114,8 @@ private data class HudDisplaySlice(
  * Car Windshield Head-Up Display (HUD / Mirror Mode):
  * - Pure OLED black (#000000) background so nothing blocks the driver's road view.
  * - Vertical mirror flip (`scaleY = -1f`) by default so the windshield reflection reads right-side up.
- * - Distraction-free focus: displays ONLY the active recited line (extra-large) + dim preview of next line.
- * - Auto-hides controls after 3.5 seconds; tap anywhere to reveal/adjust brightness, font size, or flip axis.
+ * - Night Anti-Ghosting mode (balanced ~62% brightness + bold wide strokes to minimize double-pane glass ghosting).
+ * - Daylight Boost mode (100% brightness + 555nm phosphor neon green + extra-bold strokes for maximum daytime legibility).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -120,16 +130,22 @@ fun HudMirrorScreen(
 ) {
     var flipVertical by rememberSaveable { mutableStateOf(true) }
     var flipHorizontal by rememberSaveable { mutableStateOf(false) }
-    var hudFontSp by rememberSaveable { mutableFloatStateOf(36f) }
+    var hudFontSp by rememberSaveable { mutableFloatStateOf(38f) }
     var presetOrdinal by rememberSaveable { mutableIntStateOf(0) }
-    var hudBrightness by rememberSaveable { mutableFloatStateOf(0.90f) }
+    var isDaylightBoost by rememberSaveable { mutableStateOf(false) }
+    var antiGhostBold by rememberSaveable { mutableStateOf(true) }
+    var hudBrightness by rememberSaveable { mutableFloatStateOf(0.62f) }
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
-    val preset = HudColorPreset.entries[presetOrdinal % HudColorPreset.entries.size]
+    val preset = if (isDaylightBoost) {
+        HudColorPreset.DAYLIGHT_NEON
+    } else {
+        HudColorPreset.entries[presetOrdinal % 3]
+    }
     val mushafFont = LocalMushafFontFamily.current
 
-    // Apply initial HUD brightness and auto-hide controls after 3.5 seconds of inactivity
+    // Apply brightness and auto-hide controls after 3.5 seconds of inactivity
     LaunchedEffect(hudBrightness) {
         onBrightnessChange?.invoke(hudBrightness)
     }
@@ -180,20 +196,22 @@ fun HudMirrorScreen(
                 ) {
                     Text(
                         text = targetSlice.headerLabel,
-                        color = preset.primaryText.copy(alpha = 0.72f),
+                        color = preset.primaryText.copy(alpha = if (isDaylightBoost) 0.90f else 0.72f),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(if (antiGhostBold) 18.dp else 14.dp))
 
                     val line = targetSlice.activeLine
                     if (line != null) {
+                        val wordSpacing = if (antiGhostBold) 12.dp else 8.dp
+                        val lineMultiplier = if (antiGhostBold) 1.58f else 1.45f
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                            horizontalArrangement = Arrangement.spacedBy(wordSpacing, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                         ) {
                             for (word in line.words) {
                                 val isWordActive = activeTarget?.wordKey == word.key
@@ -203,13 +221,18 @@ fun HudMirrorScreen(
                                     isAyahActive || activeTarget == null -> preset.primaryText
                                     else -> preset.nextLineText
                                 }
+                                val weight = when {
+                                    isWordActive && (antiGhostBold || isDaylightBoost) -> FontWeight.ExtraBold
+                                    isWordActive || antiGhostBold || isDaylightBoost -> FontWeight.Bold
+                                    else -> FontWeight.Normal
+                                }
                                 Text(
                                     text = word.uthmaniText,
                                     fontFamily = mushafFont,
                                     fontSize = hudFontSp.sp,
-                                    lineHeight = (hudFontSp * 1.45f).sp,
+                                    lineHeight = (hudFontSp * lineMultiplier).sp,
                                     color = textColor,
-                                    fontWeight = if (isWordActive) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = weight,
                                     modifier = if (isWordActive) {
                                         Modifier
                                             .background(preset.activeWordBg, RoundedCornerShape(10.dp))
@@ -225,20 +248,22 @@ fun HudMirrorScreen(
                             text = "شغّل أي تلاوة لبدء العرض على الزجاج الأمامي",
                             color = preset.primaryText,
                             style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = if (antiGhostBold) FontWeight.Bold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
                         )
                     }
 
                     val nextLine = targetSlice.nextLine
                     if (nextLine != null) {
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(if (antiGhostBold) 22.dp else 18.dp))
                         val previewText = nextLine.words.joinToString(" ") { it.uthmaniText }
                         Text(
                             text = previewText,
                             fontFamily = mushafFont,
-                            fontSize = (hudFontSp * 0.68f).sp,
-                            lineHeight = (hudFontSp * 1.0f).sp,
+                            fontSize = (hudFontSp * 0.66f).sp,
+                            lineHeight = (hudFontSp * 1.05f).sp,
                             color = preset.nextLineText,
+                            fontWeight = if (antiGhostBold) FontWeight.SemiBold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                         )
@@ -254,21 +279,26 @@ fun HudMirrorScreen(
             exit = fadeOut(tween(240)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = Color(0xDD111917),
+                color = Color(0xE0111917),
                 tonalElevation = 6.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val modeText = if (isDaylightBoost) {
+                        "وضع النهار (سطوع 100% + أخضر فوسفوري)"
+                    } else {
+                        "وضع الليل (سطوع متوازن لتقليل ازدواج الزجاج)"
+                    }
                     Text(
-                        text = "وضع المرآة (HUD) • ضع الهاتف بثبات على التابلوه وتجنّب لمسه أثناء القيادة",
+                        text = "$modeText • ضع الهاتف بثبات على التابلوه",
                         color = Color(0xFFA9C2B9),
                         style = MaterialTheme.typography.labelSmall,
                         textAlign = TextAlign.Center,
@@ -292,6 +322,28 @@ fun HudMirrorScreen(
                                 },
                                 contentDescription = "تشغيل / إيقاف",
                                 tint = preset.primaryText,
+                            )
+                        }
+                        IconButton(onClick = {
+                            isDaylightBoost = !isDaylightBoost
+                            hudBrightness = if (isDaylightBoost) 1.0f else 0.62f
+                            if (isDaylightBoost) antiGhostBold = true
+                            interactionTick++
+                        }) {
+                            Icon(
+                                imageVector = if (isDaylightBoost) Icons.Rounded.WbSunny else Icons.Rounded.Nightlight,
+                                contentDescription = "تبديل وضع النهار / الليل",
+                                tint = if (isDaylightBoost) Color(0xFFFFFF66) else Color(0xFF4FFFB0),
+                            )
+                        }
+                        IconButton(onClick = {
+                            antiGhostBold = !antiGhostBold
+                            interactionTick++
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.FormatBold,
+                                contentDescription = "خط عريض لتقليل الازدواج",
+                                tint = if (antiGhostBold) preset.primaryText else Color.Gray,
                             )
                         }
                         IconButton(onClick = {
@@ -321,16 +373,18 @@ fun HudMirrorScreen(
                             Icon(Icons.Rounded.Remove, contentDescription = "تصغير الخط", tint = Color.White)
                         }
                         IconButton(onClick = {
-                            hudFontSp = (hudFontSp + 4f).coerceAtMost(52f)
+                            hudFontSp = (hudFontSp + 4f).coerceAtMost(54f)
                             interactionTick++
                         }) {
                             Icon(Icons.Rounded.Add, contentDescription = "تكبير الخط", tint = Color.White)
                         }
-                        IconButton(onClick = {
-                            presetOrdinal = (presetOrdinal + 1) % HudColorPreset.entries.size
-                            interactionTick++
-                        }) {
-                            Icon(Icons.Rounded.ColorLens, contentDescription = "لون HUD", tint = preset.primaryText)
+                        if (!isDaylightBoost) {
+                            IconButton(onClick = {
+                                presetOrdinal = (presetOrdinal + 1) % 3
+                                interactionTick++
+                            }) {
+                                Icon(Icons.Rounded.ColorLens, contentDescription = "لون HUD", tint = preset.primaryText)
+                            }
                         }
                         IconButton(onClick = onExitHud) {
                             Icon(Icons.Rounded.Close, contentDescription = "إغلاق وضع المرآة", tint = Color(0xFFFF6B6B))
