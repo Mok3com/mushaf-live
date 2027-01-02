@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Public
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quranmushaf.core.model.PageNumber
+import com.quranmushaf.feature.mushaf.components.HudMirrorScreen
 import com.quranmushaf.feature.mushaf.components.MushafPageView
 import com.quranmushaf.feature.mushaf.components.MushafSettingsSheet
 import com.quranmushaf.feature.mushaf.components.OfflineDownloadsSheet
@@ -62,11 +64,31 @@ fun MushafScreenContent(
     onPickAudio: () -> Unit,
     modifier: Modifier = Modifier,
     onLaunchFloatingMode: (() -> Unit)? = null,
+    onHudActiveChanged: (Boolean) -> Unit = {},
+    onHudBrightnessChange: ((Float) -> Unit)? = null,
 ) {
     var showSurahSheet by rememberSaveable { mutableStateOf(false) }
     var showOfflineSheet by rememberSaveable { mutableStateOf(false) }
     var showOnlineSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showHudMode by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(showHudMode) {
+        onHudActiveChanged(showHudMode)
+    }
+
+    if (showHudMode) {
+        HudMirrorScreen(
+            page = state.currentPage,
+            activeTarget = state.activeTarget,
+            playbackStatus = state.playback.status,
+            onTogglePlayPause = { onIntent(MushafIntent.TogglePlayPause) },
+            onExitHud = { showHudMode = false },
+            onBrightnessChange = onHudBrightnessChange,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
 
     val pagerState = rememberPagerState(
         initialPage = (state.currentPageNumber.value - 1).coerceIn(0, TOTAL_MUSHAF_PAGES - 1),
@@ -110,6 +132,12 @@ fun MushafScreenContent(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { showHudMode = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsCar,
+                            contentDescription = "وضع المرآة للسيارة (HUD)",
+                        )
+                    }
                     if (onLaunchFloatingMode != null) {
                         IconButton(onClick = onLaunchFloatingMode) {
                             Icon(

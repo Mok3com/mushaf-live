@@ -17,6 +17,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
@@ -71,15 +72,28 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val view = LocalView.current
 
-            // Keep screen awake whenever recitation is playing or analyzing (if enabled in Settings)
-            val shouldKeepScreenOn = state.keepScreenOn && (
-                state.playback.status == PlaybackStatus.PLAYING ||
-                    state.analysisState is AnalysisState.Analyzing
+            var hudModeActive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+            // Keep screen awake whenever recitation is playing, analyzing, or in HUD Mirror Mode
+            val shouldKeepScreenOn = hudModeActive || (
+                state.keepScreenOn && (
+                    state.playback.status == PlaybackStatus.PLAYING ||
+                        state.analysisState is AnalysisState.Analyzing
+                    )
                 )
             DisposableEffect(view, shouldKeepScreenOn) {
                 view.keepScreenOn = shouldKeepScreenOn
                 onDispose {
                     view.keepScreenOn = false
+                }
+            }
+
+            // Restore system brightness cleanly whenever HUD mode exits
+            DisposableEffect(hudModeActive) {
+                onDispose {
+                    val lp = window.attributes
+                    lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = lp
                 }
             }
 
@@ -203,6 +217,19 @@ class MainActivity : ComponentActivity() {
                     onIntent = mushafViewModel.stateHolder::dispatch,
                     onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                     onLaunchFloatingMode = onLaunchFloatingMode,
+                    onHudActiveChanged = { active ->
+                        hudModeActive = active
+                        if (!active) {
+                            val lp = window.attributes
+                            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            window.attributes = lp
+                        }
+                    },
+                    onHudBrightnessChange = { level ->
+                        val lp = window.attributes
+                        lp.screenBrightness = level.coerceIn(0.15f, 1.0f)
+                        window.attributes = lp
+                    },
                 )
             }
         }
