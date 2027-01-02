@@ -11,13 +11,18 @@ android {
 
     defaultConfig {
         applicationId = "com.mushaflive.android"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "2.3.1"
+    }
 
-        ndk {
-            abiFilters += "arm64-v8a"
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
@@ -45,6 +50,8 @@ android {
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "quranmushaf"
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: "quranmushaf2026"
             }
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
